@@ -1,9 +1,9 @@
 /**
  * Settings and unfinished games, kept between visits. Without storage (private mode) they last
  * until reload. A phone that runs out of space may clear this, so progress that must never get
- * lost needs another place. See "How it works" in README.
+ * lost needs another place. See docs/how-it-works.md.
  */
-const PREFIX = 'web-mobile-game-template:';
+const PREFIX = 'web-mobile-game-starter-kit:';
 
 export function readSetting(key: string): string | null {
 	try {

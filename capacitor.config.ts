@@ -1,9 +1,9 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-	appId: 'com.example.gametemplate',
-	appName: 'Game Template',
-	// SvelteKit + adapter-static output (SPA fallback page: build/index.html)
+	appId: 'com.example.gamestarter',
+	appName: 'Game Starter',
+	// SvelteKit + adapter-static output, starts with build/index.html
 	webDir: 'build',
 	ios: {
 		// We pad with env(safe-area-inset-*) ourselves (viewport-fit=cover), so the WebView must not inset.

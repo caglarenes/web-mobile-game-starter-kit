@@ -14,15 +14,17 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			// SPA mode: ssr/prerender are disabled in src/routes/+layout.ts,
-			// every route is served by the fallback page (also what Capacitor loads).
+			// One HTML file per page, see src/routes/+layout.ts. Unknown addresses get 404.html, which
+			// also starts the app. Capacitor loads index.html.
 			adapter: adapter({
 				pages: 'build',
 				assets: 'build',
-				fallback: 'index.html',
+				fallback: '404.html',
 				precompress: false,
 				strict: true
-			})
+			}),
+			// Full paths, because the apps answer every address with index.html.
+			paths: { relative: false }
 		})
 	],
 	server: {

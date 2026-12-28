@@ -1,4 +1,4 @@
-package com.example.gametemplate;
+package com.example.gamestarter;
 
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;

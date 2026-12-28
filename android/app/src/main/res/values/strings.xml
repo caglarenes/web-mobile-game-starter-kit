@@ -1,9 +1,9 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Game Template</string>
-    <string name="title_activity_main">Game Template</string>
-    <string name="package_name">com.example.gametemplate</string>
-    <string name="custom_url_scheme">com.example.gametemplate</string>
+    <string name="app_name">Game Starter</string>
+    <string name="title_activity_main">Game Starter</string>
+    <string name="package_name">com.example.gamestarter</string>
+    <string name="custom_url_scheme">com.example.gamestarter</string>
     <!-- Google's sample AdMob app ID (test ads only) -->
     <string name="admob_app_id" translatable="false">ca-app-pub-3940256099942544~3347511713</string>
 </resources>

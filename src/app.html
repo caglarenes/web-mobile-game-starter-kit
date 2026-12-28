@@ -19,7 +19,7 @@
 			{
 				let choice = null;
 				try {
-					choice = localStorage.getItem('web-mobile-game-template:theme');
+					choice = localStorage.getItem('web-mobile-game-starter-kit:theme');
 				} catch {
 					/* storage unavailable */
 				}
@@ -29,9 +29,11 @@
 				document.documentElement.dataset.theme = choice;
 			}
 		</script>
+		<!-- page head -->
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover" class="h-full overflow-hidden overscroll-none">
+		<!-- page text -->
 		<div style="display: contents">%sveltekit.body%</div>
 	</body>
 </html>
