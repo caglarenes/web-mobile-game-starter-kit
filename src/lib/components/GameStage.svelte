@@ -22,9 +22,14 @@
 		result?: Snippet;
 		/** Small hint over the playfield, e.g. "drag to rotate". */
 		hint?: string;
+		/**
+		 * The player leaves the game or the app. A last chance to save what changes all the time, such
+		 * as a clock. Save moves when they are made: a phone may end an app without this call.
+		 */
+		onleave?: () => void;
 	}
 
-	let { controller, color, header, footer, won = false, result, hint }: Props = $props();
+	let { controller, color, header, footer, won = false, result, hint, onleave }: Props = $props();
 
 	let host: HTMLDivElement;
 	let playfield: HTMLDivElement;
@@ -100,7 +105,14 @@
 				console.error(error);
 			});
 
+		const onHidden = () => {
+			if (document.hidden) onleave?.();
+		};
+		document.addEventListener('visibilitychange', onHidden);
+
 		return () => {
+			onleave?.();
+			document.removeEventListener('visibilitychange', onHidden);
 			observer.disconnect();
 			dprQuery?.removeEventListener('change', onDprChange);
 			controller.destroy();

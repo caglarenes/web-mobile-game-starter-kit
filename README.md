@@ -57,7 +57,7 @@ It is not a full game engine. There is no scene editor, physics, sound, multipla
 | Rubik's cube | 334 kB |
 
 - **You load what you play.** The lobby contains no PixiJS, a 2D game loads no 3D code, and the web version never fetches the ad and purchase plugins.
-- **Little code of its own.** The reusable engine is about 390 lines of TypeScript. Everything together, with both games, is about 4,100.
+- **Little code of its own.** The reusable engine is about 390 lines of TypeScript. Everything together, with both games, is about 4,300.
 - **Small app.** The iPhone app takes about 11 MB on the device, Google's ad library included.
 - **Quiet when nothing happens.** The examples draw a frame only when something has changed. For a Sudoku board nobody touches, that brought processor use down from 18% to 4% of a core.
 - **Quick to work with.** `pnpm ready` runs every check, all tests and a full build in about three seconds, and in about one second when little has changed.
@@ -267,7 +267,22 @@ That's all. It now runs on the web and in both apps, in light and dark mode and 
 
 For something bigger, follow the examples:
 
-- **Rules in their own file.** `sudokuLogic.ts` and `cubeLogic.ts` know nothing about Pixi or the screen, so they are easy to test and reuse. Their tests are in the same folder.
+- **The game apart from its picture.** `SudokuGame.ts` and `RubikGame.ts` hold the rules and the state, and know nothing about Pixi or the screen. That makes them easy to test, save and reuse. The controller gets such a game, passes the player's input on to it and draws the result. Their tests are in the same folder.
+- **Going on later.** Let the game turn itself into plain data and back, and keep that after every move:
+
+  ```svelte
+  <script lang="ts">
+  	const game = new SudokuGame(readSave('sudoku')); // a new puzzle if there is nothing to go on with
+  	const keep = () => writeSave('sudoku', game.save());
+  	bus.on('sudoku:state', keep);
+  	const controller = new SudokuController(bus, game);
+  </script>
+
+  <GameStage {controller} onleave={keep} ...>
+  ```
+
+  `onleave` is only needed for what changes without a move, here the clock.
+
 - **Many labels.** When the bars show more than a value or two, collect them in a `hud.svelte.ts` like Sudoku does.
 - **Battery.** By default every frame is drawn. If your game stands still most of the time, set `drawOnDemand = true` and call `this.redraw()` after each change, like both examples do.
 - **Movement and clocks.** Add a function with `app.ticker.add(...)` and remove it in `onDestroy`. Use `ticker.deltaMS` for movement and `ticker.elapsedMS` for real time.
@@ -305,7 +320,7 @@ Commit the `android/` and `ios/` folders: they are ordinary projects that you ma
 
 `pnpm ready` checks format, likely mistakes and types, runs the tests and makes a build. Vite+ remembers which files each step has read, and skips the steps whose files have not changed. If it complains about the format, run `pnpm format`.
 
-**Tests** sit next to the code they check, like `sudokuLogic.test.ts`. They cover the rules of both games and the `EventBus`. `vp test watch` repeats them while you type.
+**Tests** sit next to the code they check, like `sudokuLogic.test.ts`. They cover both games, their saves and the `EventBus`. `vp test watch` repeats them while you type.
 
 **On GitHub** two workflows run by themselves:
 
@@ -342,7 +357,7 @@ src/
     app.ts                   the name shown in the lobby and page titles
     i18n.svelte.ts           the languages
     messages.ts              texts of the lobby and the shared components
-    storage.ts               the player's settings
+    storage.ts               settings and unfinished games
     engine/                  the reusable part, plain TypeScript
       PixiController.ts      starts, resizes, pauses and destroys a Pixi app
       EventBus.ts            typed messages between a game and its buttons
@@ -364,21 +379,21 @@ android/  ios/               native projects
 ```
 
 ```
- Svelte buttons ── commands ('sudoku:input') ──►  EventBus  ──►  controller (Pixi)
+ Svelte buttons ── commands ('sudoku:input') ──►  EventBus  ──►  controller (Pixi)  ◄──►  game (rules, state)
  Svelte labels  ◄── snapshots ('sudoku:state') ──  EventBus  ◄──  controller (Pixi)
 ```
 
 - **Two layers.** The canvas fills the whole screen. The bars lie above it and only their buttons take touches.
 - **Pixi stays out of Svelte.** Only plain data crosses the bus. Pixi objects in `$state` would be wrapped in proxies, which is slow and breaks them.
 - **The engine stands alone.** `engine/` knows neither Svelte nor Capacitor, ads or any game. `GameStage` is the one place that ties them together.
-- **A game exists before its picture.** The controller starts its state and listens to the buttons at once, and draws as soon as the GPU is ready. Nothing pressed in between is lost.
+- **A game exists before its picture.** Its state and its buttons work at once, and it is drawn as soon as the GPU is ready. Nothing pressed in between is lost.
 - **Layout is CSS.** `GameStage` measures the free area between the bars and hands it to the controller as `playfield`, so notches, bar heights and rotation need no code in the game. On a phone held sideways the bars move to the right of the game.
 - **Leaving a game frees everything.** `destroy()` removes listeners, the scene and the GPU context. The lobby shows the number of open Pixi scenes, which should be 0.
 - **Drawing on demand.** The two examples draw a frame only when something has changed, so a board nobody touches costs next to nothing.
 - **3D costs what it shows.** The cube's blur is drawn only while a layer turns. It is skipped for players who ask their device for less motion, and switches itself off where it would cost frames.
 - **Hidden means paused.** In a background tab, behind another app or under a full-screen ad, the ticker stops, and clocks and animations with it.
 - **Sharp on every screen.** The canvas matches the screen's physical pixels exactly, even at fractional pixel ratios.
-- **Settings, not saved games.** `storage.ts` uses `localStorage`, which a phone may clear when it runs out of space. Keep progress that matters in [`@capacitor/preferences`](https://capacitorjs.com/docs/apis/preferences).
+- **Unfinished games wait for the player.** Both examples store themselves with `storage.ts` after every move, because a phone may end an app without a word. `GameStage` calls `onleave` when the player leaves the game or the app, which keeps the clock too. A save is checked before use, so one that is damaged or comes from an older version starts a new game. It is kept in `localStorage`, which a phone may clear when it runs out of space. That is fine for a puzzle, but progress that must never get lost belongs in [`@capacitor/preferences`](https://capacitorjs.com/docs/apis/preferences) or on a server.
 - **WebGL first.** WebGPU can be chosen in the lobby or with `?renderer=webgpu`, and falls back to WebGL where it is missing, for example in many Android WebViews.
 
 ## Colours, dark mode and languages

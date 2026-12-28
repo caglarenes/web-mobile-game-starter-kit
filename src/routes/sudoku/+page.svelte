@@ -8,6 +8,7 @@
 	import { EventBus } from '#lib/engine/EventBus.ts';
 	import SudokuKeypad from '#lib/games/sudoku/SudokuKeypad.svelte';
 	import { SudokuController } from '#lib/games/sudoku/SudokuController.ts';
+	import { SudokuGame } from '#lib/games/sudoku/SudokuGame.ts';
 	import type { SudokuEvents } from '#lib/games/sudoku/events.ts';
 	import { bindSudokuHud, formatTime, sudokuHud } from '#lib/games/sudoku/hud.svelte.ts';
 	import { sudoku } from '#lib/games/sudoku/info.ts';
@@ -15,11 +16,17 @@
 	import { ads, showInterstitialAd, showRewardedAd } from '#lib/platform/ads.svelte.ts';
 	import { haptic, isNative } from '#lib/platform/native.ts';
 	import { purchases } from '#lib/platform/purchases.svelte.ts';
+	import { readSave, writeSave } from '#lib/storage.ts';
 
-	// Plain constants, not $state: the controller and its Pixi scene stay outside Svelte's reactivity.
+	// Goes on with the puzzle the player left. Plain constants, not $state: the game, the controller
+	// and its Pixi scene stay outside Svelte's reactivity.
+	const game = new SudokuGame(readSave('sudoku'));
 	const bus = new EventBus<SudokuEvents>();
 	const unbindHud = bindSudokuHud(bus);
-	const controller = new SudokuController(bus);
+	// After every move, because a phone may end the app without a word. `onleave` adds the clock.
+	const keep = () => writeSave('sudoku', game.save());
+	bus.on('sudoku:state', keep);
+	const controller = new SudokuController(bus, game);
 
 	onDestroy(() => {
 		unbindHud();
@@ -71,7 +78,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<GameStage {controller} color={sudoku.color} won={sudokuHud.solved}>
+<GameStage {controller} color={sudoku.color} won={sudokuHud.solved} onleave={keep}>
 	{#snippet header()}
 		<HudBar title={t().title}>
 			<Stat label={t().time} value={formatTime(sudokuHud.seconds)} />

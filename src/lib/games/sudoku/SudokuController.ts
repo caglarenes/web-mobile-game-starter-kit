@@ -13,16 +13,8 @@ import type { EventBus } from '#lib/engine/EventBus.ts';
 import { PixiController } from '#lib/engine/PixiController.ts';
 import { PALETTES } from './colors.ts';
 import type { SudokuEvents, SudokuSnapshot } from './events.ts';
-import {
-	CELLS,
-	SIZE,
-	colOf,
-	findConflicts,
-	generatePuzzle,
-	rowOf,
-	sameUnit,
-	type Grid
-} from './sudokuLogic.ts';
+import type { SudokuGame } from './SudokuGame.ts';
+import { CELLS, SIZE, colOf, rowOf, sameUnit } from './sudokuLogic.ts';
 
 type DigitStyle = 'given' | 'entered' | 'onSelected' | 'error';
 
@@ -31,23 +23,16 @@ const MAX_BOARD = 720;
 const MARGIN = 12;
 
 /**
- * 9x9 Sudoku drawn entirely on the Pixi canvas.
+ * Draws a `SudokuGame` on the Pixi canvas and passes the player's taps on to it.
  * Input arrives from the Svelte HUD over the EventBus; state goes back as plain snapshots.
  */
 export class SudokuController extends PixiController {
 	/** Nothing on the board moves by itself. */
 	protected override readonly drawOnDemand = true;
 	readonly #bus: EventBus<SudokuEvents>;
-	readonly #holes: number;
-
-	// --- game state (plain data) ---
-	#givens: boolean[] = [];
-	#values: Grid = [];
-	#solution: Grid = [];
-	#conflicts: Uint8Array = new Uint8Array(CELLS);
+	readonly #game: SudokuGame;
+	/** The marked cell, -1 for none. Belongs to the picture, not to the game. */
 	#selected = -1;
-	#solved = false;
-	#elapsedMs = 0;
 	#lastSecond = -1;
 
 	// --- scene (Pixi objects, created in onInit, owned by this class only) ---
@@ -62,19 +47,20 @@ export class SudokuController extends PixiController {
 	#edges: number[] = Array.from({ length: SIZE + 1 }, (_, i) => i);
 	#boardSize = 9;
 
-	constructor(bus: EventBus<SudokuEvents>, options: { holes?: number } = {}) {
+	constructor(bus: EventBus<SudokuEvents>, game: SudokuGame) {
 		super();
 		this.#bus = bus;
-		this.#holes = options.holes ?? 46;
+		this.#game = game;
 
 		this.track(bus.on('sudoku:input', ({ digit }) => this.#input(digit)));
 		this.track(bus.on('sudoku:erase', () => this.#input(0)));
 		this.track(bus.on('sudoku:hint', () => this.#hint()));
-		this.track(bus.on('sudoku:new-game', () => this.newGame()));
+		this.track(bus.on('sudoku:new-game', () => this.#newGame()));
 		this.track(
 			bus.on('sudoku:move-selection', ({ dRow, dCol }) => this.#moveSelection(dRow, dCol))
 		);
-		this.newGame();
+		this.#refresh();
+		this.#emitTime();
 	}
 
 	protected override applicationOptions(): Partial<ApplicationOptions> {
@@ -129,17 +115,11 @@ export class SudokuController extends PixiController {
 		for (const style of Object.values(scene.styles)) style.destroy();
 	}
 
-	newGame(): void {
-		const { puzzle, solution } = generatePuzzle(this.#holes);
-		this.#values = puzzle;
-		this.#solution = solution;
-		this.#givens = puzzle.map((v) => v !== 0);
+	#newGame(): void {
+		this.#game.newGame();
 		this.#selected = -1;
-		this.#solved = false;
-		this.#elapsedMs = 0;
-		this.#lastSecond = -1;
 		this.#refresh();
-		this.#emitTime(true);
+		this.#emitTime();
 	}
 
 	// ------------------------------------------------------------------ input
@@ -182,49 +162,31 @@ export class SudokuController extends PixiController {
 		this.#select(row * SIZE + col);
 	}
 
-	/** digit 1..9 writes, 0 erases. Givens are read-only; a solved board is locked. */
 	#input(digit: number): void {
-		const i = this.#selected;
-		if (i < 0 || this.#givens[i] || this.#solved) return;
-		if (!Number.isInteger(digit) || digit < 0 || digit > 9) return;
-		if (this.#values[i] === digit) return;
-		this.#values[i] = digit;
-		this.#refresh();
+		if (this.#game.write(this.#selected, digit)) this.#refresh();
 	}
 
-	/** Writes one correct digit and locks it like a clue. Empty cells go before wrong ones. */
 	#hint(): void {
-		if (this.#solved) return;
-		const wrong = [...this.#values.keys()].filter((i) => this.#values[i] !== this.#solution[i]);
-		const empty = wrong.filter((i) => this.#values[i] === 0);
-		const pool = empty.length > 0 ? empty : wrong;
-		const target = wrong.includes(this.#selected)
-			? this.#selected
-			: pool[Math.floor(Math.random() * pool.length)];
-		if (target === undefined) return;
-		this.#values[target] = this.#solution[target]!;
-		this.#givens[target] = true;
-		this.#selected = target;
+		const cell = this.#game.hint(this.#selected);
+		if (cell === null) return;
+		this.#selected = cell;
 		this.#refresh();
 	}
 
 	// ------------------------------------------------------------------ state
 
+	/** The game or the selection has changed: tells the HUD and draws the board. */
 	#refresh(): void {
-		this.#conflicts = findConflicts(this.#values);
-		const empty = this.#values.reduce((n, v) => n + (v === 0 ? 1 : 0), 0);
-		const conflicts = this.#conflicts.reduce((n, v) => n + v, 0);
-		this.#solved = empty === 0 && conflicts === 0;
-
+		const { values, conflicts, solved } = this.#game;
 		const digitCounts = Array.from({ length: 9 }, () => 0);
-		for (const v of this.#values) if (v) digitCounts[v - 1]!++;
+		for (const v of values) if (v) digitCounts[v - 1]!++;
 
 		const snapshot: SudokuSnapshot = {
-			empty,
-			conflicts,
-			solved: this.#solved,
+			empty: values.filter((v) => v === 0).length,
+			conflicts: conflicts.reduce((n, v) => n + v, 0),
+			solved,
 			hasSelection: this.#selected >= 0,
-			selectedEditable: this.#selected >= 0 && !this.#givens[this.#selected],
+			selectedEditable: this.#selected >= 0 && !this.#game.isGiven(this.#selected),
 			digitCounts
 		};
 		this.#bus.emit('sudoku:state', snapshot);
@@ -232,16 +194,14 @@ export class SudokuController extends PixiController {
 	}
 
 	#tick = (ticker: Ticker): void => {
-		if (this.#solved) return;
 		// Real time: `deltaMS` is capped at 100 ms per frame, so the clock would lag at low frame rates.
 		// The ticker is stopped while the page is hidden (PixiController), so background time is not counted.
-		this.#elapsedMs += ticker.elapsedMS;
-		this.#emitTime(false);
+		this.#game.advance(ticker.elapsedMS);
+		if (this.#game.seconds !== this.#lastSecond) this.#emitTime();
 	};
 
-	#emitTime(force: boolean): void {
-		const seconds = Math.floor(this.#elapsedMs / 1000);
-		if (!force && seconds === this.#lastSecond) return;
+	#emitTime(): void {
+		const { seconds } = this.#game;
 		this.#lastSecond = seconds;
 		this.#bus.emit('sudoku:time', { seconds });
 	}
@@ -324,21 +284,22 @@ export class SudokuController extends PixiController {
 		const colors = PALETTES[this.theme];
 		const cells = scene.cells.clear();
 		const edges = this.#edges;
+		const { values, conflicts } = this.#game;
 		const sel = this.#selected;
-		const selValue = sel >= 0 ? (this.#values[sel] ?? 0) : 0;
+		const selValue = values[sel] ?? 0;
 
 		cells.rect(0, 0, this.#boardSize, this.#boardSize).fill(colors.board);
 
 		for (let i = 0; i < CELLS; i++) {
-			const value = this.#values[i] ?? 0;
+			const value = values[i] ?? 0;
 			let color: string | null = null;
 
 			if (sel >= 0) {
 				if (sameUnit(i, sel)) color = colors.peer;
 				if (selValue && value === selValue) color = colors.sameDigit;
 			}
-			if (this.#conflicts[i] && !this.#givens[i]) color = colors.conflict;
-			if (i === sel) color = this.#conflicts[i] ? colors.selectedConflict : colors.selected;
+			if (conflicts[i] && !this.#game.isGiven(i)) color = colors.conflict;
+			if (i === sel) color = conflicts[i] ? colors.selectedConflict : colors.selected;
 
 			if (color !== null) {
 				const c = colOf(i);
@@ -352,9 +313,9 @@ export class SudokuController extends PixiController {
 			const style =
 				i === sel
 					? styles.onSelected
-					: this.#conflicts[i]
+					: conflicts[i]
 						? styles.error
-						: this.#givens[i]
+						: this.#game.isGiven(i)
 							? styles.given
 							: styles.entered;
 

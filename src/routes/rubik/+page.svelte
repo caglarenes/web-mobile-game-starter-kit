@@ -8,17 +8,23 @@
 	import { EventBus } from '#lib/engine/EventBus.ts';
 	import RubikControls from '#lib/games/rubik/RubikControls.svelte';
 	import { RubikController } from '#lib/games/rubik/RubikController.ts';
+	import { RubikGame } from '#lib/games/rubik/RubikGame.ts';
 	import type { Face, RubikEvents } from '#lib/games/rubik/events.ts';
 	import { bindRubikHud, rubikHud } from '#lib/games/rubik/hud.svelte.ts';
 	import { rubik } from '#lib/games/rubik/info.ts';
 	import { t } from '#lib/games/rubik/messages.ts';
 	import { ads, showInterstitialAd } from '#lib/platform/ads.svelte.ts';
 	import { haptic } from '#lib/platform/native.ts';
+	import { readSave, writeSave } from '#lib/storage.ts';
 
-	// Plain constants, not $state: the controller and its Pixi/3D scene stay outside Svelte's reactivity.
+	// Goes on with the cube the player left. Plain constants, not $state: the game, the controller
+	// and its Pixi/3D scene stay outside Svelte's reactivity.
+	const game = new RubikGame(readSave('rubik'));
 	const bus = new EventBus<RubikEvents>();
 	const unbindHud = bindRubikHud(bus);
-	const controller = new RubikController(bus);
+	// After every turn, because a phone may end the app without a word.
+	bus.on('rubik:state', () => writeSave('rubik', game.save()));
+	const controller = new RubikController(bus, game);
 	bus.on('rubik:turned', ({ byPlayer }) => {
 		if (byPlayer) void haptic('turn');
 	});

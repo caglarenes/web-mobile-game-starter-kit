@@ -16,19 +16,17 @@ import { ShadowMaterial, type Box } from './shadowMaterial.ts';
 import { BODY_COLORS, FACE_COLORS, SHADOW } from './colors.ts';
 import { roundedCube, roundedPlate } from './cubeGeometry.ts';
 import {
-	CubeModel,
 	axisAngleQuat,
-	inverse,
 	matToQuat,
 	mulQuat,
-	randomScramble,
 	rotateVec,
 	turnSpec,
 	type Axis,
 	type Quat,
 	type Vec3
 } from './cubeLogic.ts';
-import type { Face, RubikEvents, RubikMove, RubikSnapshot } from './events.ts';
+import type { Face, RubikEvents } from './events.ts';
+import type { MoveSource, QueuedMove, RubikGame } from './RubikGame.ts';
 
 const CUBIE_RADIUS = 0.06;
 const STICKER_SIZE = 0.82;
@@ -57,17 +55,9 @@ const CAMERA_TARGET: Vec3 = [0, -0.3, 0];
 /** How far the camera looks down on the cube, in degrees. */
 const CAMERA_ELEVATION = (Math.asin(CAMERA_DIRECTION[1]) * 180) / Math.PI;
 
-type MoveSource = 'player' | 'scramble' | 'solve';
-
 const DURATION_MS: Record<MoveSource, number> = { player: 190, scramble: 70, solve: 95 };
-const MAX_PLAYER_QUEUE = 8;
 /** Share of each frame's motion that is blurred, like a camera's shutter. 0 would be none. */
 const SHUTTER = 0.6;
-
-interface QueuedMove {
-	move: RubikMove;
-	source: MoveSource;
-}
 
 interface ActiveTurn extends QueuedMove {
 	axis: Axis;
@@ -96,13 +86,13 @@ const easeInOutCubic = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - (-2
 
 /**
  * 3x3x3 Rubik's cube rendered with @pixi/3d inside a regular PixiJS v8 Application.
- * Logic lives in CubeModel (exact integer maths); this class only animates and draws it.
+ * The game itself is a `RubikGame`; this class only shows its moves, one after the other.
  */
 export class RubikController extends PixiController {
 	/** The cube rests until the player touches it. */
 	protected override readonly drawOnDemand = true;
 	readonly #bus: EventBus<RubikEvents>;
-	readonly #model = new CubeModel();
+	readonly #game: RubikGame;
 
 	#scene: {
 		view: View3D;
@@ -114,24 +104,22 @@ export class RubikController extends PixiController {
 		shadow: ShadowMaterial;
 	} | null = null;
 
-	#queue: QueuedMove[] = [];
+	/** The turn on the screen. */
 	#active: ActiveTurn | null = null;
-	/** Every applied move since the cube was last solved, so "Solve" can play the inverse sequence. */
-	#history: RubikMove[] = [];
-	#playerMoves = 0;
-	#scrambled = false;
 	/** Camera distance at which the cube fits the playfield, before the player's zoom. */
 	#distance = 1;
 	readonly #lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
-	constructor(bus: EventBus<RubikEvents>) {
+	constructor(bus: EventBus<RubikEvents>, game: RubikGame) {
 		super();
 		this.#bus = bus;
+		this.#game = game;
 
-		this.track(bus.on('rubik:turn', (move) => this.#enqueuePlayerMove(move)));
-		this.track(bus.on('rubik:scramble', () => this.scramble()));
-		this.track(bus.on('rubik:solve', () => this.solve()));
-		this.track(bus.on('rubik:reset', () => this.reset()));
+		this.track(bus.on('rubik:turn', (move) => this.#emitIf(game.turn(move))));
+		this.track(bus.on('rubik:scramble', () => this.#emitIf(game.scramble())));
+		this.track(bus.on('rubik:solve', () => this.#emitIf(game.solve())));
+		this.track(bus.on('rubik:reset', () => this.#reset()));
+		this.#emitState();
 	}
 
 	protected onInit(app: Application): void {
@@ -171,7 +159,7 @@ export class RubikController extends PixiController {
 		});
 		floor.rotation.x = -Math.PI / 2;
 
-		const cubies = this.#model.cubies.map((cubie) => {
+		const cubies = this.#game.cube.cubies.map((cubie) => {
 			const mesh = new Mesh3D({ geometry: cubieGeometry, material: body, parent: cube });
 			for (const { face, normal } of cubie.stickers) {
 				const [x, y, z] = normal;
@@ -204,7 +192,6 @@ export class RubikController extends PixiController {
 		app.ticker.remove(this.#tick);
 		const scene = this.#scene;
 		this.#scene = null;
-		this.#queue = [];
 		this.#active = null;
 		if (!scene) return;
 		scene.hand.destroy();
@@ -218,51 +205,6 @@ export class RubikController extends PixiController {
 		if (!this.#scene) return;
 		this.#scene.body.baseColor = BODY_COLORS[this.theme];
 		this.#scene.shadow.alpha = SHADOW[this.theme];
-	}
-
-	// ------------------------------------------------------------------ commands
-
-	scramble(): void {
-		if (this.#isBusy()) return;
-		this.#queue = randomScramble(22).map((move) => ({ move, source: 'scramble' as const }));
-		this.#emitState();
-	}
-
-	/** Plays the inverse of the whole history (scramble + player moves), animated. */
-	solve(): void {
-		if (this.#isBusy()) return;
-		// A player turn that is still animating will be applied before the first solving move.
-		const moves = this.#active ? [...this.#history, this.#active.move] : this.#history;
-		if (moves.length === 0) return;
-		this.#queue = [...moves]
-			.reverse()
-			.map((move) => ({ move: inverse(move), source: 'solve' as const }));
-		this.#emitState();
-	}
-
-	/** Instant reset to the solved state. */
-	reset(): void {
-		this.#queue = [];
-		this.#active = null;
-		this.#history = [];
-		this.#playerMoves = 0;
-		this.#scrambled = false;
-		this.#model.reset();
-		this.#syncAll();
-		this.#emitState();
-	}
-
-	#enqueuePlayerMove(move: RubikMove): void {
-		if (this.#isBusy()) return;
-		const pending = this.#queue.length + (this.#active ? 1 : 0);
-		if (pending >= MAX_PLAYER_QUEUE) return;
-		this.#queue.push({ move, source: 'player' });
-		this.#emitState();
-	}
-
-	/** A scramble or solve is running, or waits for the player's last turn to finish. */
-	#isBusy(): boolean {
-		return [this.#active, this.#queue[0]].some((item) => item && item.source !== 'player');
 	}
 
 	// ------------------------------------------------------------------ animation
@@ -336,17 +278,18 @@ export class RubikController extends PixiController {
 	}
 
 	#startNext(): void {
-		const next = this.#queue.shift();
+		const next = this.#game.next();
 		if (!next) return;
 		const { axis, direction } = turnSpec(next.move);
-		const indices = this.#model.layerOf(next.move);
+		const { cube } = this.#game;
+		const indices = cube.layerOf(next.move);
 		this.#active = {
 			...next,
 			axis,
 			direction,
 			indices,
-			startPos: indices.map((i) => [...this.#model.cubies[i]!.pos]),
-			startQuat: indices.map((i) => matToQuat(this.#model.cubies[i]!.rot)),
+			startPos: indices.map((i) => [...cube.cubies[i]!.pos]),
+			startQuat: indices.map((i) => matToQuat(cube.cubies[i]!.rot)),
 			elapsed: 0,
 			duration: DURATION_MS[next.source]
 		};
@@ -354,53 +297,41 @@ export class RubikController extends PixiController {
 
 	#finish(turn: ActiveTurn): void {
 		this.#active = null;
-		this.#model.apply(turn.move);
+		this.#game.finish();
 		// Snap the moved cubies to the exact integer state: no floating-point drift, ever.
 		for (const i of turn.indices) this.#sync(i);
 		this.#hold();
-
-		if (turn.source !== 'solve') this.#history.push(turn.move);
-		if (turn.source === 'player') this.#playerMoves++;
-
-		const queueDone = this.#queue.length === 0;
-		// Nothing left to undo, however the cube got solved.
-		if (queueDone && this.#model.isSolved()) this.#history = [];
-		if (turn.source === 'scramble' && queueDone) {
-			this.#scrambled = true;
-			this.#playerMoves = 0;
-		}
-		if (turn.source === 'solve' && queueDone) {
-			this.#scrambled = false;
-			this.#playerMoves = 0;
-		}
-
 		this.#bus.emit('rubik:turned', { ...turn.move, byPlayer: turn.source === 'player' });
+		this.#emitState();
+	}
+
+	/** Instant, whatever is turning at the moment. */
+	#reset(): void {
+		this.#active = null;
+		this.#game.reset();
+		this.#syncAll();
 		this.#emitState();
 	}
 
 	#sync(index: number): void {
 		const mesh = this.#scene?.cubies[index];
-		const cubie = this.#model.cubies[index];
+		const cubie = this.#game.cube.cubies[index];
 		if (!mesh || !cubie) return;
 		mesh.position.set(...cubie.pos);
 		mesh.quaternion.set(...matToQuat(cubie.rot));
 	}
 
 	#syncAll(): void {
-		for (let i = 0; i < this.#model.cubies.length; i++) this.#sync(i);
+		for (let i = 0; i < this.#game.cube.cubies.length; i++) this.#sync(i);
 		this.#hold();
 	}
 
 	#emitState(): void {
-		const solved = this.#model.isSolved();
-		const snapshot: RubikSnapshot = {
-			moves: this.#playerMoves,
-			solved,
-			scrambled: this.#scrambled,
-			busy: this.#isBusy(),
-			queued: this.#queue.filter((q) => q.source === 'player').length
-		};
-		this.#bus.emit('rubik:state', snapshot);
+		this.#bus.emit('rubik:state', this.#game.snapshot());
+	}
+
+	#emitIf(changed: boolean): void {
+		if (changed) this.#emitState();
 	}
 
 	// ------------------------------------------------------------------ layout
