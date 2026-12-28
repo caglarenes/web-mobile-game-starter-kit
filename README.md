@@ -1,6 +1,6 @@
 <img src="static/favicon.svg" width="72" alt="">
 
-# Polybase
+# Web & Mobile Game Template
 
 One codebase for apps and games on the **web, Android and iOS**: a small, readable starting point.
 Menus and pages are Svelte, games are drawn by PixiJS in 2D or 3D, and Capacitor wraps the same build into native apps.
@@ -43,7 +43,7 @@ It fits you if you like web tools and want to make puzzle, board, card, word or 
 
 - **Every part does what it is good at.** Menus and buttons are ordinary web pages, so text, layout and accessibility come for free. Only the game itself runs on the GPU.
 - **One codebase.** A new game or page appears on the web, on Android and on iOS at once. On a computer it runs in the browser.
-- **Apps too.** An ordinary screen is one Svelte file, for example `src/routes/about/+page.svelte`, and loads no graphics engine. Without any game, Polybase is a light base for an app.
+- **Apps too.** An ordinary screen is one Svelte file, for example `src/routes/about/+page.svelte`, and loads no graphics engine. Without any game, it is a light base for an app.
 - **Made to be read.** There is no editor and no hidden magic, just short files with comments. What you don't need, you can delete.
 
 It is not a full game engine. There is no scene editor, physics, sound, multiplayer or saved progress. For a large 3D world, take Unity, Godot or Unreal.
@@ -95,25 +95,25 @@ pnpm dev        # http://localhost:5173
    ```bash
    export APP_ID=com.acme.mygame APP_NAME="My Game" PACKAGE=my-game
 
-   git grep -li polybase -- ':!README.md' | xargs perl -pi -e \
-     's/(com\.example\.polybase)|(Polybase)|polybase/$1 ? $ENV{APP_ID} : $2 ? $ENV{APP_NAME} : $ENV{PACKAGE}/ge'
+   git grep -liE 'game[ -]?template' -- ':!README.md' | xargs perl -pi -e \
+     's/(com\.example\.gametemplate)|((Web & Mobile )?Game Template)|web-mobile-game-template/$1 ? $ENV{APP_ID} : $2 ? $ENV{APP_NAME} : $ENV{PACKAGE}/ge'
 
    JAVA=android/app/src/main/java
    mkdir -p "$JAVA/$(echo $APP_ID | tr . /)"
-   git mv $JAVA/com/example/polybase/MainActivity.java "$JAVA/$(echo $APP_ID | tr . /)/"
+   git mv $JAVA/com/example/gametemplate/MainActivity.java "$JAVA/$(echo $APP_ID | tr . /)/"
    ```
 
 3. Check that everything still works: `pnpm check && pnpm cap:sync`.
 
 4. Choose your [colours and languages](#colours-dark-mode-and-languages).
 
-5. Replace the logo, a P made of game pieces for now:
+5. Replace the logo, a browser window and a phone for now:
 
    | Where | File |
    | --- | --- |
    | Web | `static/favicon.svg` |
    | iOS | `ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png`, 1024 × 1024 pixels without transparency |
-   | Android | `drawable/ic_launcher_foreground.xml` and `values/ic_launcher_background.xml` in `android/app/src/main/res`. In Android Studio, *New → Image Asset* makes both from your picture |
+   | Android | `ic_launcher_foreground.xml` and `ic_launcher_monochrome.xml` in `drawable`, and `values/ic_launcher_background.xml`, all in `android/app/src/main/res`. In Android Studio, *New → Image Asset* makes them from your picture |
 
    The launch screen needs no picture: it is plain paper colour on iOS, and Android puts your icon on it.
 

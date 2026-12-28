@@ -1,4 +1,4 @@
-package com.example.polybase;
+package com.example.gametemplate;
 
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;

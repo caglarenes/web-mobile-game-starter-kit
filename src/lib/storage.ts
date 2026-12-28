@@ -3,7 +3,7 @@
  * until reload. A phone that runs out of space may clear this, so progress that must never get
  * lost needs another place. See "How it works" in README.
  */
-const PREFIX = 'polybase:';
+const PREFIX = 'web-mobile-game-template:';
 
 export function readSetting(key: string): string | null {
 	try {

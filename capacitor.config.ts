@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-	appId: 'com.example.polybase',
-	appName: 'Polybase',
+	appId: 'com.example.gametemplate',
+	appName: 'Game Template',
 	// SvelteKit + adapter-static output (SPA fallback page: build/index.html)
 	webDir: 'build',
 	ios: {
